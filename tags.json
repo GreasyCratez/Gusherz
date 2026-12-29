@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "id": "gusherz",
+  "kind": "effect",
+  "style": "delay",
+  "family": "Delay",
+  "tags": [
+    "lo-fi",
+    "ping-pong",
+    "ambient",
+    "vibrato",
+    "pedal-style",
+    "circuit-bent"
+  ],
+  "clap": [
+    "audio-effect",
+    "delay",
+    "stereo"
+  ],
+  "vst3": "Fx|Delay"
+}
