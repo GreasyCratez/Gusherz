@@ -35,7 +35,13 @@ int main()
       q.set(pTimeR, 200); q.play(.1f); check(q.text(pTimeL).find(" ms") != std::string::npos && isMs(q.echo(), 400), "turning a Time knob goes back to ms");
       q.set(pSync, TapTempo); q.set(pTimeL, zoneMs(5)); check(isMs(q.echo(), 600), "Sync Tap keeps the tapped tempo");
       std::vector<uint8_t> st; q.g.saveExtraState(st); Rig z; z.set(pSync, TapTempo); z.set(pTimeL, zoneMs(5)); z.g.loadExtraState(st.data(), st.size()); check(isMs(z.echo(), 600), "a saved project keeps it"); }
+    { Rig q; q.set(pSync, TapTempo); q.set(pTimeL, zoneMs(5)); q.play(.5f); for (int i = 0; i < 4; i++) { q.set(pTap, 1); q.set(pTap, 0); q.play(.6f); } check(isMs(q.echo(), 600), "a tap that is over before the next block counts"); }
+    { Rig q; q.bpm = 120; q.set(pTimeL, zoneMs(5)); q.play(.5f); q.tapAt(3); check(q.g.getInt(pSync) == Clock && isMs(q.echo(), 500), "Sync MPC: one tap changes nothing");
+      for (int i = 0; i < 4; i++) q.tapAt(.6f); check(q.g.getInt(pSync) == TapTempo && isMs(q.echo(), 600), "a second tap takes over: Sync goes to Tap");
+      q.set(pSync, Clock); check(isMs(q.echo(), 500), "and MPC takes the project tempo back"); }
+    { Rig q; q.bpm = 120; q.play(.5f); for (int i = 0; i < 3; i++) { q.set(pTap, 1); q.play(.8f); q.set(pTap, 0); q.play(.3f); } check(q.g.getInt(pSync) == Clock, "long presses are no tempo"); }
     std::printf("hold\n");
+    { Rig q; q.set(pSync, Free); q.set(pTimeL, 300); q.set(pTimeR, 300); q.set(pFeedback, 60); q.set(pTap, 1); q.g.reset(); q.play(.6f, true); q.play(6); q.l.clear(); q.play(1); float m = 0; for (float v : q.l) m = std::max(m, std::fabs(v)); check(m < .01f, "a project saved with Tap down does not hang"); }
     { Rig q; q.set(pSync, Free); q.set(pTimeL, 300); q.set(pTimeR, 300); q.set(pFeedback, 60); q.play(.6f, true); q.set(pTap, 1); q.play(.5f); auto rms = [&](float s) { q.l.clear(); q.play(s); double e = 0; for (float v : q.l) e += v * v; return std::sqrt(e / q.l.size()); };
       const double a = rms(3), b = rms(3); q.play(6); const double c = rms(3); std::printf("  held: %.5f, %.5f, %.5f\n", a, b, c); check(std::fabs(c / b - 1) < .02, "stays while held"); q.set(pTap, 0); q.play(4); const double d = rms(3); std::printf("  4 s after: %.7f\n", d); check(d < .02 * c, "and dies when let go"); check(q.text(pTimeL).find(" ms") != std::string::npos, "a hold is not a tap"); }
     std::printf(fails ? "%d FAILED\n" : "all passed\n", fails);
