@@ -56,6 +56,9 @@ PARAMS = [
     num("b_swap", "Swap", 0, 100, 0, "%", "0"),
     pick("b_gear", "Gear", ("Back", "Half", "Double")),
     pick("b_bend", "Bend", ("Off", "On"), 0, "bool"),
+    # where the finger is on the TAP / HOLD key
+    num("touch_x", "Touch X", 0, 1, 0, "", "0.00", whole=False),
+    num("touch", "Touch", 0, 1, 0, "", "0.00", whole=False),
 ]
 NAMES = [p["name"] for p in PARAMS]
 CHOICES = {p["name"]: p["choices"] for p in PARAMS if p["kind"] == "choice"}

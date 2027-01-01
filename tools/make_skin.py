@@ -219,11 +219,19 @@ def is_deck(w):
     return w.get("cx", w.get("x", 0)) > F.DECK[0] and not str(w.get("id", "")).startswith(("face", "stomp", "lamp"))
 
 
-def hold_key(w, remap):
-    """The Tap switch. "Hold" keeps the touch open until the finger lifts, so ResetOnGestureEnd lets go then; with "Instant" on and off come at once."""
-    on, off = ("clear.png", "clear.png") if w["kind"] == "stomp" else (w["on"], w["off"])
-    data = obj(("version", 2), ("onImage", on), ("offImage", off), ("buttonId", 1), ("numButtonsInGroup", 1), ("handleName", "Data"), ("gestureBehaviour", "Hold"))
-    return entry(skin.ident(w), "Button", data, R % tuple(w["box"]), "No", "Hide", "Always", remap=remap)
+def hold_pad(w):
+    """The Tap switch. On a real MPC a Button with ResetOnGestureEnd lets go at once (0.1.1: taps work, a hold does not), and a
+    sprung Slider only wakes up when the finger slides (Jitterz 0.1.2, Live III). An XYPad takes the value where the finger
+    lands. 0 means let go, so the pad is EDGE px larger than the key and its zero end is not under the finger."""
+    EDGE = 8 if w["kind"] == "stomp" else 2           # the deck key: inside its Q-Link frame, and its box is already larger than the cap
+    x, y, bw, bh = w["box"]
+    pics = []
+    if w["kind"] != "stomp":
+        img = lambda n: obj(("version", 2), ("imageType", "Regular"), ("colour", "0"), ("image", n))  # noqa: E731
+        pics = [entry(skin.ident(w) + " up", "Image", img(w["off"]), R % (x, y, bw, bh), "No", "Show", "Always")]
+        pics += [entry(skin.ident(w) + word, "Image", img(w["on"]), R % (x, y, bw, bh), "No", "Show", "Always", invalidating=["NonZero/" + H(p)]) for p, word in (("Touch", " touched"), ("Tap", " down"))]
+    data = obj(("version", 1), ("xPositionHandle", "ResetOnGestureEnd/" + H("Touch X")), ("yPositionHandle", "ResetOnGestureEnd/" + H("Touch")), ("image", "clear.png"))
+    return pics + [entry(skin.ident(w), "XYPad", data, R % (x - EDGE, y - EDGE, bw + 2 * EDGE, bh + 2 * EDGE), "No", "Show", "Always")]
 
 
 def frames_of(face, extra):
@@ -257,7 +265,7 @@ def build_tui(face, extra, cell_defs):
     for w in sorted(face, key=lambda w_: order[w_["kind"]]):
         remap = [("Data", H(w["param"]))]
         if w["param"] == "Tap" and w["kind"] in ("stomp", "button"):      # on while the finger is there
-            children.append(hold_key(w, [("Data", "ResetOnGestureEnd/" + H("Tap"))]))
+            children += hold_pad(w)
             continue
         if w["kind"] == "legend":
             children.append(entry("%s%s %d" % ("face " if w.get("face") else "", w["param"], w["idx"]), "Button", button_data(w["img"] + "_on.png", w["img"] + "_off.png", w["idx"], w["n"]),
@@ -266,6 +274,9 @@ def build_tui(face, extra, cell_defs):
             children.append(entry(w["id"], "Image", film_image(w["strip"], w["frames"]), R % tuple(w["box"]), "No", "Hide", "Always", remap=remap))
         else:
             children.append(skin.entry_for(w, H, remap))
+            if w["param"] == "Tap" and w["kind"] == "led":                # lit by the finger too
+                lit = obj(("version", 2), ("imageType", "Regular"), ("colour", "0"), ("image", "led_tap_lit.png"))
+                children.append(entry("tap lamp lit", "Image", lit, R % tuple(w["box"]), "No", "Show", "Always", invalidating=["NonZero/" + H("Touch")]))
     for w in extra:
         if w["kind"] == "next":
             children.append(entry("%s next %d" % (w["param"], w["idx"]), "Button", button_data("clear.png", "clear.png", (w["idx"] + 1) % w["n"], w["n"]), R % tuple(w["box"]),
@@ -360,6 +371,7 @@ def main():
     line = dict(color=(246, 248, 246), edge=(2, 4, 4, 150), bar=True)
     pointers = {"case": dict(line, width=5.6, r0=.12), "deck": dict(line, width=5.4, r0=.12), "trim": dict(line, width=4.4, r0=.1)}
     skin.save_parts(CH, face, save, pointers, FONT_SEMI)
+    save("led_tap_lit.png", stomp3d.frame(assets["led_tap.png"], 1, 2))
     for w in extra:
         if "film" in w:
             save(w["strip"], w["film"])

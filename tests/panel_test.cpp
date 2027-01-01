@@ -44,6 +44,14 @@ int main()
     { Rig q; q.set(pSync, Free); q.set(pTimeL, 300); q.set(pTimeR, 300); q.set(pFeedback, 60); q.set(pTap, 1); q.g.reset(); q.play(.6f, true); q.play(6); q.l.clear(); q.play(1); float m = 0; for (float v : q.l) m = std::max(m, std::fabs(v)); check(m < .01f, "a project saved with Tap down does not hang"); }
     { Rig q; q.set(pSync, Free); q.set(pTimeL, 300); q.set(pTimeR, 300); q.set(pFeedback, 60); q.play(.6f, true); q.set(pTap, 1); q.play(.5f); auto rms = [&](float s) { q.l.clear(); q.play(s); double e = 0; for (float v : q.l) e += v * v; return std::sqrt(e / q.l.size()); };
       const double a = rms(3), b = rms(3); q.play(6); const double c = rms(3); std::printf("  held: %.5f, %.5f, %.5f\n", a, b, c); check(std::fabs(c / b - 1) < .02, "stays while held"); q.set(pTap, 0); q.play(4); const double d = rms(3); std::printf("  4 s after: %.7f\n", d); check(d < .02 * c, "and dies when let go"); check(q.text(pTimeL).find(" ms") != std::string::npos, "a hold is not a tap"); }
+    std::printf("the touch pad: the finger's place is the value\n");
+    for (float at : {.05f, .3f, .95f})
+    { Rig q; q.set(pSync, TapTempo); q.set(pTimeL, zoneMs(5)); q.play(.5f); for (int i = 0; i < 4; i++) { q.set(pTouchX, .4f); q.set(pTouch, at); q.play(.05f); q.set(pTouch, at + .03f); q.play(.02f); q.set(pTouchX, 0); q.set(pTouch, 0); q.play(.535f); } check(isMs(q.echo(), 600), "taps count once each, wherever the finger lands"); }
+    { float got[3]; for (int mode : {0, 1, 2}) { Rig q; q.set(pSync, Free); q.set(pTimeL, 300); q.set(pTimeR, 300); q.set(pFeedback, 60); q.play(.6f, true);
+        for (int i = 0; i < 20; i++) { if (mode) q.set(pTouch, .1f + .03f * float(i % 5)); q.play(.2f); } if (mode == 2) { q.set(pTouch, 0); q.play(4); }
+        q.l.clear(); q.play(1); got[mode] = 0; for (float v : q.l) got[mode] = std::max(got[mode], std::fabs(v)); }
+      std::printf("  left alone %.6f, held %.6f, let go %.6f\n", got[0], got[1], got[2]);
+      check(got[1] > 5 * got[0] && got[1] > 1e-3f, "a finger low on the key that wanders keeps holding"); check(got[2] < .05f * got[1], "and letting go lets go"); }
     std::printf(fails ? "%d FAILED\n" : "all passed\n", fails);
     return fails != 0;
 }

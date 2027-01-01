@@ -18,7 +18,7 @@
 namespace {
 // Order and ids are permanent once released.
 enum P { pLevel, pDry, pWet, pRate, pDepth, pTone, pGrit, pTimeL, pFeedback, pTimeR, pSpace, pTap, pOn, pVoice, pRoute, pSync, pOil,
-         bSlip, bDrag, bLeak, bSpark, bFlood, bSwap, bGear, bBend, kCount };
+         bSlip, bDrag, bLeak, bSpark, bFlood, bSwap, bGear, bBend, pTouchX, pTouch, kCount };
 enum Sync { Free, TapTempo, Clock };
 
 constexpr float kShort = 30, kLong = 1000;                        // ms: the range of the Time knobs in Free
@@ -35,7 +35,7 @@ class Gusherz : public mpc::Plugin
         mpc::PluginInfo i;
         i.name = "Gusherz"; i.vendor = "GreasyCratez";
         i.uniqueId = MPC_FOURCC('G', 's', 'h', 'z');
-        i.version = 1010; i.isInstrument = false;
+        i.version = 1020; i.isInstrument = false;
         i.numInputs = i.numOutputs = 2; i.tailSamples = 44100 * 4;
         return i;
     }
@@ -48,6 +48,7 @@ class Gusherz : public mpc::Plugin
     std::atomic<float> quarter{.5f};                              // seconds: what was tapped
     std::atomic<bool> tapped{false};                              // Sync is Free, but a tempo was tapped in: the Time knobs pick notes until one of them is turned... or Sync is
     std::atomic<bool> clocked{false};                             // the MPC told us its tempo
+    std::atomic<bool> touchWas{false};
     std::atomic<bool> tapWas{false};                              // the Tap parameter as it was last written
     std::atomic<int> presses{0};                                  // Tap went down: counted as it is written, a quick tap can be over before the next block
     bool held = false;                                            // pressed by a finger, not by a loaded project
@@ -87,7 +88,7 @@ public:
         addParam(mpc::intParam("feedback", "Feedback", 0, 100, 38, ""));             // 95..100 crosses over to an endless loop
         addParam(mpc::logParam("time_r", "Time R", kShort, kLong, zoneMs(2), "", 0));
         addParam(mpc::intParam("space", "Space", 0, 100, 50, ""));
-        addParam(mpc::boolParam("tap", "Tap", false));                                 // tap = tempo, hold = endless
+        addParam(mpc::boolParam("tap", "Tap", false));                                 // tap = tempo, hold = endless (the Q-Link and automation; the finger has Touch)
         addParam(mpc::boolParam("on", "On", true));                                    // off lets the repeats ring out
         addParam(mpc::choiceParam("voice", "Voice", {"Gusher", "Modern", "Organ", "Vintage"}, 0));
         addParam(mpc::choiceParam("route", "Route", {"Mono", "Miso", "Stereo"}, 2));
@@ -101,6 +102,8 @@ public:
         addParam(mpc::intParam("b_swap", "Swap", 0, 100, 0, ""));
         addParam(mpc::choiceParam("b_gear", "Gear", {"Back", "Half", "Double"}, 0));
         addParam(mpc::boolParam("b_bend", "Bend", false));
+        addParam(mpc::floatParam("touch_x", "Touch X", 0, 1, 0, ""));                  // the TAP / HOLD key is a touch pad, and a pad has two directions; nothing reads this one
+        addParam(mpc::floatParam("touch", "Touch", 0, 1, 0, ""));                      // where the finger is on the key: anything above 0 is down
         programs();
     }
 
@@ -115,6 +118,7 @@ public:
     void parameterChanged(int i, float v) override
     {
         if (i == pTap && !tapWas.exchange(v > .5f, std::memory_order_relaxed) && v > .5f) presses.fetch_add(1, std::memory_order_relaxed);
+        if (i == pTouch && !touchWas.exchange(v > 0, std::memory_order_relaxed) && v > 0) presses.fetch_add(1, std::memory_order_relaxed);
     }
 
     // A tapped tempo is saved with the project.
@@ -152,6 +156,7 @@ public:
         // the unit is part of the text: the MPC shows only the text, desktop hosts add the (empty) label
         if (i == pLevel) std::snprintf(s, sizeof s, v > .04f ? "+%.1f dB" : v < -.04f ? "%.1f dB" : "0.0 dB", double(v));
         else if (i == pRate) std::snprintf(s, sizeof s, v < 10 ? "%.2f Hz" : "%.1f Hz", double(v));
+        else if (i == pTouchX || i == pTouch) std::snprintf(s, sizeof s, "%.2f", double(v));      // a number: two words would make it a two-step switch
         else if (i == pTap || i == pOn || (i >= pVoice && i <= pSync) || i == bGear || i == bBend) return false;
         else std::snprintf(s, sizeof s, "%d %%", int(v + .5f));
         out = s; return true;
@@ -162,10 +167,11 @@ public:
         const int n = ctx.numFrames;
         if (n <= 0 || ctx.numOutputs < 1 || !ctx.outputs) return;
         // ---- the Tap switch: down-strokes make the tempo, a long press holds the sound ----
+        const bool down = getBool(pTap) || get(pTouch) > 0;
         const bool long_ = held && float(now - downAt) > .35f * sr;
         if (presses.exchange(0, std::memory_order_relaxed) > 0 && !first) { downAt = now; held = true; tap(); }
-        const bool holding = held && float(now - downAt) > .35f * sr && getBool(pTap);
-        if (!getBool(pTap)) { if (long_) { tapAt = -1; numTaps = 0; } held = false; }      // a long press is not part of a tempo
+        const bool holding = held && float(now - downAt) > .35f * sr && down;
+        if (!down) { if (long_) { tapAt = -1; numTaps = 0; } held = false; }      // a long press is not part of a tempo
 
         float t[kCount];
         for (int i = 0; i < kCount; i++) t[i] = get(i);
@@ -174,7 +180,7 @@ public:
         int moved = 0;
         if (!first)
         {
-            for (int i = 0; i < kCount; i++) moved += i != pTap && t[i] != last[i];
+            for (int i = 0; i < kCount; i++) moved += i != pTap && i != pTouchX && i != pTouch && t[i] != last[i];
             if (tapped.load(std::memory_order_relaxed) && (t[pSync] != last[pSync] || (moved < 4 && (t[pTimeL] != last[pTimeL] || t[pTimeR] != last[pTimeR])))) tapped.store(false, std::memory_order_relaxed);
             if (moved >= 4) engine.snap();                          // a program, not a hand: no motor glide
         }
@@ -221,7 +227,7 @@ private:
     using Set = std::initializer_list<std::pair<int, float>>;
     void prog(const char* name, Set set)
     {
-        std::vector<float> v = {0, 100, 62, .8f, 34, 54, 32, zoneMs(4), 38, zoneMs(2), 50, 0, 1, 0, 2, Clock, 40, 0, 0, 0, 0, 0, 0, 0, 0};
+        std::vector<float> v = {0, 100, 62, .8f, 34, 54, 32, zoneMs(4), 38, zoneMs(2), 50, 0, 1, 0, 2, Clock, 40, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
         for (auto& p : set) v[(size_t)p.first] = p.second;
         addProgram(name, v);
     }
